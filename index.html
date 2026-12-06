@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ghi chú">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Ghi chú</title>
+<style>
+  :root{
+    --bg:#0b0b0c; --card:#18181b; --line:#27272a; --text:#f4f4f5; --muted:#a1a1aa;
+    --accent:#e7c36b; --danger:#ef4444;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .view{display:none;flex-direction:column;height:100%}
+  .view.on{display:flex}
+  header{display:flex;align-items:center;gap:8px;padding:14px 16px 8px}
+  header h1{font-size:30px;margin:0;flex:1;font-weight:700}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .icon-btn{font-size:16px;color:var(--accent);padding:8px 10px;border-radius:10px}
+  .icon-btn:active{background:var(--card)}
+  .search{margin:4px 16px 10px;padding:10px 14px;border-radius:12px;border:0;
+    background:var(--card);color:var(--text);font-size:16px;outline:none}
+  #list{flex:1;overflow-y:auto;padding:0 16px 100px;margin:0;list-style:none}
+  #list li{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+  #list li:active{opacity:.7}
+  .t{font-weight:600;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .p{color:var(--muted);font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .d{color:var(--muted);font-size:12px;margin-top:6px}
+  .pin{color:var(--accent)}
+  .empty{color:var(--muted);text-align:center;margin-top:60px}
+  .fab{position:fixed;right:22px;bottom:calc(26px + env(safe-area-inset-bottom));
+    width:58px;height:58px;border-radius:50%;background:var(--accent);color:#111;
+    font-size:32px;line-height:58px;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+  #editor{flex:1;display:flex;flex-direction:column;padding:0 16px 16px}
+  #title{font-size:24px;font-weight:700;background:none;border:0;color:var(--text);
+    outline:none;padding:6px 0}
+  #body{flex:1;font-size:17px;line-height:1.5;background:none;border:0;color:var(--text);
+    outline:none;resize:none;padding:6px 0}
+  .meta{color:var(--muted);font-size:12px}
+  .danger{color:var(--danger)}
+  #menu{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end}
+  #menu.on{display:flex}
+  .sheet{width:100%;background:var(--card);border-radius:18px 18px 0 0;
+    padding:8px 8px calc(16px + env(safe-area-inset-bottom))}
+  .sheet button{display:block;width:100%;text-align:left;padding:15px 14px;font-size:16px;border-radius:10px}
+  .sheet button:active{background:var(--line)}
+  .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#333;
+    padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+
+<section id="home" class="view on">
+  <header>
+    <h1>Ghi chú</h1>
+    <button class="icon-btn" id="moreBtn" aria-label="Tùy chọn">•••</button>
+  </header>
+  <input class="search" id="q" type="search" placeholder="Tìm kiếm">
+  <ul id="list"></ul>
+  <button class="fab" id="newBtn" aria-label="Ghi chú mới">+</button>
+</section>
+
+<section id="edit" class="view">
+  <header>
+    <button class="icon-btn" id="backBtn">‹ Xong</button>
+    <span style="flex:1"></span>
+    <button class="icon-btn" id="pinBtn">Ghim</button>
+    <button class="icon-btn danger" id="delBtn">Xóa</button>
+  </header>
+  <div id="editor">
+    <input id="title" placeholder="Tiêu đề" autocomplete="off">
+    <div class="meta" id="meta"></div>
+    <textarea id="body" placeholder="Viết gì đó…"></textarea>
+  </div>
+</section>
+
+<div id="menu">
+  <div class="sheet">
+    <button id="exportBtn">⬇︎ Sao lưu (tải file)</button>
+    <button id="importBtn">⬆︎ Khôi phục từ file sao lưu</button>
+    <button id="closeMenu" style="color:var(--muted)">Đóng</button>
+  </div>
+</div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY = 'ghichu.notes.v1';
+let notes = [];
+let cur = null;
+
+function load(){
+  try { notes = JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ notes = []; }
+}
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(notes)); }
+  catch(e){ toast('Không lưu được: ' + e.message); }
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+
+const $ = id => document.getElementById(id);
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.h); toast.h = setTimeout(()=>t.classList.remove('on'), 1800);
+}
+function fmt(ts){
+  const d = new Date(ts), n = new Date();
+  const hm = d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+  return d.toDateString() === n.toDateString() ? 'Hôm nay ' + hm : d.toLocaleDateString('vi-VN') + ' ' + hm;
+}
+function esc(s){ return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function render(){
+  const q = $('q').value.trim().toLowerCase();
+  const shown = notes
+    .filter(n => !q || (n.title + ' ' + n.body).toLowerCase().includes(q))
+    .sort((a,b) => (b.pinned - a.pinned) || (b.updated - a.updated));
+  const ul = $('list');
+  if (!shown.length){
+    ul.innerHTML = `<div class="empty">${q ? 'Không tìm thấy' : 'Chưa có ghi chú nào.<br>Bấm + để viết.'}</div>`;
+    return;
+  }
+  ul.innerHTML = shown.map(n => {
+    const first = n.title || n.body.split('\n')[0] || 'Ghi chú mới';
+    const prev = n.title ? n.body.replace(/\n/g,' ') : n.body.split('\n').slice(1).join(' ');
+    return `<li data-id="${n.id}">
+      <div class="t">${n.pinned ? '<span class="pin">📌 </span>' : ''}${esc(first)}</div>
+      ${prev.trim() ? `<div class="p">${esc(prev)}</div>` : ''}
+      <div class="d">${fmt(n.updated)}</div></li>`;
+  }).join('');
+}
+
+function show(v){
+  $('home').classList.toggle('on', v==='home');
+  $('edit').classList.toggle('on', v==='edit');
+}
+function open(n){
+  cur = n;
+  $('title').value = n.title; $('body').value = n.body;
+  $('meta').textContent = 'Sửa lần cuối: ' + fmt(n.updated);
+  $('pinBtn').textContent = n.pinned ? 'Bỏ ghim' : 'Ghim';
+  show('edit');
+}
+function closeEditor(){
+  if (cur && !cur.title.trim() && !cur.body.trim()){
+    notes = notes.filter(n => n !== cur); save();
+  }
+  cur = null; show('home'); render();
+}
+
+$('newBtn').onclick = () => {
+  const n = {id: Date.now().toString(36) + Math.random().toString(36).slice(2,6),
+             title:'', body:'', pinned:false, updated:Date.now()};
+  notes.push(n); save(); open(n);
+  setTimeout(()=>$('body').focus(), 50);
+};
+$('list').onclick = e => {
+  const li = e.target.closest('li'); if (!li) return;
+  const n = notes.find(x => x.id === li.dataset.id); if (n) open(n);
+};
+function onInput(){
+  if (!cur) return;
+  cur.title = $('title').value; cur.body = $('body').value; cur.updated = Date.now();
+  $('meta').textContent = 'Đã lưu ' + fmt(cur.updated);
+  save();
+}
+$('title').oninput = onInput;
+$('body').oninput = onInput;
+$('backBtn').onclick = closeEditor;
+$('pinBtn').onclick = () => {
+  cur.pinned = !cur.pinned; save();
+  $('pinBtn').textContent = cur.pinned ? 'Bỏ ghim' : 'Ghim';
+};
+$('delBtn').onclick = () => {
+  if (!confirm('Xóa ghi chú này?')) return;
+  notes = notes.filter(n => n !== cur); save(); cur = null; show('home'); render();
+  toast('Đã xóa');
+};
+$('q').oninput = render;
+
+$('moreBtn').onclick = () => $('menu').classList.add('on');
+$('closeMenu').onclick = () => $('menu').classList.remove('on');
+$('menu').onclick = e => { if (e.target.id === 'menu') $('menu').classList.remove('on'); };
+$('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(notes, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ghichu-saoluu-' + new Date().toISOString().slice(0,10) + '.json';
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  $('menu').classList.remove('on');
+};
+$('importBtn').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data)) throw new Error('File không đúng định dạng');
+    const ids = new Set(notes.map(n => n.id));
+    let added = 0;
+    for (const n of data){
+      if (n && n.id && !ids.has(n.id)){
+        notes.push({id:String(n.id), title:String(n.title||''), body:String(n.body||''),
+                    pinned:!!n.pinned, updated:Number(n.updated)||Date.now()});
+        added++;
+      }
+    }
+    save(); render(); toast('Đã khôi phục ' + added + ' ghi chú');
+  } catch(err){ toast('Lỗi: ' + err.message); }
+  e.target.value = ''; $('menu').classList.remove('on');
+};
+
+// Mở thẳng ghi chú mới khi vào bằng link ?new
+load(); render();
+if (new URLSearchParams(location.search).has('new')) $('newBtn').click();
+</script>
+</body>
+</html>
